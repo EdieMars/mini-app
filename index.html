@@ -159,8 +159,16 @@
     function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
     function stockOf(name){var v=stock[name];return (typeof v==='number'&&isFinite(v)&&v>0)?v:0;}
     function parseStockRaw(v){var n=parseFloat(String(v==null?'':v).replace(',','.'));if(!isFinite(n)||n<0)n=0;return n;}
+    // упаковки: сметана заказывается и считается банками (400 г), остаток — тоже банками
+    var PACK_FORMS={'банка':['банка','банки','банок'],'упаковка':['упаковка','упаковки','упаковок'],'пачка':['пачка','пачки','пачек']};
+    function packG(name){var p=D.packs&&D.packs[name];var g=p?parseFloat(p.grams):0;return (isFinite(g)&&g>0)?g:0;}
+    function packWord(name,n){var p=(D.packs&&D.packs[name])||{},f=PACK_FORMS[p.unit]||[p.unit||'шт',p.unit||'шт',p.unit||'шт'];return plural(n,f[0],f[1],f[2]);}
+    // остаток упаковками: целые банки, неполную не считаем (0,5 банки = 0)
+    function haveKg(name){var g=packG(name);var v=stockOf(name);return g?Math.floor(v)*g/1000:Math.floor(v);}
     // сколько надо заказать: «сырое» минус то, что уже есть, и только потом округление вверх
-    function qtyOf(name){var have=Math.floor(stockOf(name));var q=Math.ceil((lastRaw[name]||0)-have-1e-9);return q>0?q:0;}
+    function qtyOf(name){var left=(lastRaw[name]||0)-haveKg(name);if(left<=0)return 0;var g=packG(name);return g?Math.ceil(left*1000/g-1e-9):Math.ceil(left-1e-9);}
+    // число и подпись единицы для строки заказа
+    function lineOf(name,fallbackUnit){var q=qtyOf(name);return {n:q,u:(q>0&&packG(name))?packWord(name,q):(fallbackUnit||'')};}
     function calculate(){
       var days,label,people,reserve;
       try{
@@ -200,10 +208,10 @@
       groups.groups.forEach(function(g){
         html+='<section class="group"><button class="group-head" aria-expanded="true"><span>'+esc(g.title)+'</span><span class="group-count">'+g.items.length+'</span></button><div class="group-body">';
         g.items.forEach(function(i){
-          var name=String(i.name),unit=String(i.unit||''),have=stockOf(name);
-          html+='<div class="item" data-product="'+esc(name)+'" data-unit="'+esc(unit)+'">'+
+          var name=String(i.name),unit=String(i.unit||''),have=stockOf(name),ln=lineOf(name,unit);
+          html+='<div class="item" data-product="'+esc(name)+'" data-unit="'+esc(ln.u)+'">'+
             '<span class="item-name">'+esc(name)+'</span>'+
-            '<span class="qty" data-role="qty">'+qtyOf(name)+' '+esc(unit)+'</span>'+
+            '<span class="qty" data-role="qty">'+ln.n+' '+esc(ln.u)+'</span>'+
             '<input type="text" class="item-stock" inputmode="decimal" autocomplete="off" value="'+(have>0?have:'')+'" placeholder="есть" aria-label="остаток: '+esc(name)+'">'+
             '<span class="stock-note" data-role="note"></span>'+
             '</div>';
@@ -234,13 +242,13 @@
       Array.prototype.forEach.call($('resultList').querySelectorAll('section.group'),function(sec){
         var head=sec.querySelector('.group-head span'),title=head?head.textContent:'',rows=[];
         Array.prototype.forEach.call(sec.querySelectorAll('.item'),function(row){
-          var name=row.getAttribute('data-product'),unit=row.getAttribute('data-unit'),q=qtyOf(name);
+          var name=row.getAttribute('data-product'),base=row.getAttribute('data-unit'),ln=lineOf(name,base);
           var el=row.querySelector('[data-role="qty"]');
-          if(el)el.textContent=q+' '+unit;
+          if(el)el.textContent=ln.n+' '+ln.u;
           var note=row.querySelector('[data-role="note"]'),have=stockOf(name),usedStock=Math.floor(have);
-          if(note)note.textContent=(have>0&&usedStock!==have)?'зачли '+usedStock:'';
-          row.classList.toggle('closed',q<=0);
-          if(q>0){used++;rows.push('  '+name+' — '+q+' '+unit);}
+          if(note)note.textContent=(have>0&&usedStock!==have)?('зачли '+usedStock+(packG(name)?' '+packWord(name,usedStock):'')):'';
+          row.classList.toggle('closed',ln.n<=0);
+          if(ln.n>0){used++;rows.push('  '+name+' — '+ln.n+' '+ln.u);}
           else if(stockOf(name)>0){closed++;}
         });
         if(rows.length){lines.push(title);lines.push.apply(lines,rows);lines.push('');}
@@ -394,12 +402,12 @@
       Array.prototype.forEach.call($('resultList').querySelectorAll('section.group'),function(sec){
         var head=sec.querySelector('.group-head span'),title=head?head.textContent:'';
         Array.prototype.forEach.call(sec.querySelectorAll('.item'),function(row){
-          var name=row.getAttribute('data-product'),unit=row.getAttribute('data-unit'),q=qtyOf(name);
-          if(q<=0)return;
+          var name=row.getAttribute('data-product'),ln=lineOf(name,row.getAttribute('data-unit'));
+          if(ln.n<=0)return;
           var sup=S.map[name]||'';
           if(sup.indexOf(',')>=0)sup=S.sharedTo||'';
           if(!res[sup])return;
-          res[sup].push({t:title,n:name,q:q,u:unit});
+          res[sup].push({t:title,n:name,q:ln.n,u:ln.u});
         });
       });
       var texts={};

@@ -81,6 +81,7 @@ def build(bot):
         'cards': out_cards,
         'card_categories': [[name, pages] for name, pages in oc.CARD_CATEGORIES],
         'piece_g': dict(oc.PIECE),
+        'packs': dict(oc.PACK),
     }
     return data, oc, stats, skipped
 
